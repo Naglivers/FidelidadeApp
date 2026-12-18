@@ -1,0 +1,37 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const render=require('./server')
+test('manual mantém zeros e não oferece link',()=>{
+ const html=render({MEMBER_ID:'00123'})
+ assert.match(html,/<output>00123/)
+ assert.match(html,/<path fill=/)
+ assert.ok(!html.includes('<a href'))
+})
+test('link de parceiro muda o QR e habilita o botão',()=>{
+ const url='https://a.swallet.link/atw/v3/AB12/card123#Clip?pdata=opaque_test'
+ const html=render({WALLET_URL:url})
+ assert.ok(html.includes('href="'+url+'"'))
+ assert.notEqual(html.match(/<svg.*?<\/svg>/)[0],render({}).match(/<svg.*?<\/svg>/)[0])
+ assert.ok(!html.includes('{{'))
+})
+test('rejeita destinos e números inválidos',()=>{
+ assert.throws(()=>render({WALLET_URL:'https://example.com'}))
+ assert.throws(()=>render({MEMBER_ID:'<script>'}))
+})
+const {hostname,generate} = require('./csr')
+const fs = require('node:fs')
+const path = require('node:path')
+test('domínio aceita HTTPS e recusa caminhos ou portas',()=>{
+ assert.equal(hostname('https://Teste.example.org/'),'teste.example.org')
+ for(const input of ['localhost','host.com:3000','host.com/site','host.org\nCN=bad'])
+   assert.throws(()=>hostname(input))
+})
+test('CSR assinado e chave criptografada sem sobrescrever',t=>{
+ const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'fidely-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const dir=path.join(root,'test')
+ generate('fidely.example.org',dir,require('node:crypto').randomBytes(32).toString('hex'))
+ assert.match(fs.readFileSync(path.join(dir,'fidely.key'),'utf8'),/BEGIN ENCRYPTED PRIVATE KEY/)
+ assert.match(fs.readFileSync(path.join(dir,'fidely.csr'),'utf8'),/BEGIN CERTIFICATE REQUEST/)
+ assert.throws(()=>generate('fidely.example.org',dir),{code:'EEXIST'})
+})
